@@ -1,0 +1,345 @@
+{
+  "name": "HealthTrack - Daily Readmission Alert",
+  "nodes": [
+    {
+      "id": "schedule_trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "notes": "Fires at 07:30, ahead of the morning clinical huddle.",
+      "notesInFlow": true
+    },
+    {
+      "id": "fetch_discharge_feed",
+      "name": "Fetch Discharge Feed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "url": "https://static.healthtrack-hospital.example.com/exports/healthtrack_scored_today.csv",
+        "method": "GET",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 15000
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000
+      },
+      "notes": "Pulls yesterday's discharges *after* the Part C+D scoring pipeline has already run and written risk_tier / alert_priority / intervention_note onto each row -- this node fetches the pipeline's output, it does not re-score anything itself. Retries 3x on failure before falling through to n8n's own error handling.",
+      "notesInFlow": true
+    },
+    {
+      "id": "data_quality_gate",
+      "name": "Data Quality Gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// === HealthTrack Daily Data Quality Gate ===\n// Scope: exactly what Part B / the assignment's Node 3 spec calls for -- a quality gate on\n// the raw discharge fields, plus a tally for the Slack digest. This node deliberately does\n// NOT re-score patients: the risk_tier / alert_priority / intervention_note columns are\n// expected to already be present on each row, produced upstream by the Part C+D scoring\n// pipeline (healthtrack_model.ipynb, or healthtrack_mcp_server.py's get_daily_alerts tool,\n// run on a schedule shortly before this workflow fires at 07:30). Duplicating the model's\n// logic in JavaScript here would mean two copies of the model that can silently drift apart\n// -- the model belongs in exactly one place.\n\n// Minimal RFC4180-style CSV line parser: handles quoted fields, embedded commas, and escaped\n// quotes (\"\") -- a plain line.split(\",\") breaks the moment intervention_note (which contains\n// commas and is quoted by pandas' to_csv) shows up, so this is not optional.\nfunction parseCsvLine(line) {\n  const cells = [];\n  let cur = \"\";\n  let inQuotes = false;\n  for (let i = 0; i < line.length; i++) {\n    const c = line[i];\n    if (inQuotes) {\n      if (c === '\"' && line[i + 1] === '\"') { cur += '\"'; i++; }\n      else if (c === '\"') { inQuotes = false; }\n      else { cur += c; }\n    } else {\n      if (c === '\"') { inQuotes = true; }\n      else if (c === \",\") { cells.push(cur); cur = \"\"; }\n      else { cur += c; }\n    }\n  }\n  cells.push(cur);\n  return cells.map(c => c.trim());\n}\n\nconst csvText = $input.first().json.data || $input.first().json.body || $input.first().json;\nconst text = typeof csvText === \"string\" ? csvText : String(csvText);\n\nconst lines = text.trim().split(/\\r?\\n/);\nconst headers = parseCsvLine(lines[0]);\nconst rows = lines.slice(1).map(line => {\n  const cells = parseCsvLine(line);\n  const row = {};\n  headers.forEach((h, i) => { row[h] = cells[i] !== undefined ? cells[i] : \"\"; });\n  return row;\n});\n\n// --- Part B's three data-quality checks, applied to today's feed ---\nlet nullPatientId = 0;\nlet nullReadmission = 0;\nlet sentinelBill = 0;\n\nfor (const row of rows) {\n  if (!row.patient_id) nullPatientId++;\n  if (row.readmission_30d === \"\" || row.readmission_30d === undefined) nullReadmission++;\n  if (parseFloat(row.total_bill_usd) === -9999) sentinelBill++;\n}\n\nconst status = (nullPatientId === 0 && nullReadmission === 0 && sentinelBill === 0) ? \"OK\" : \"BLOCKED\";\n\n// --- Tally from the already-scored risk_tier / alert_priority columns (not recomputed here) ---\nconst highCount = rows.filter(r => r.risk_tier === \"High\").length;\nconst mediumCount = rows.filter(r => r.risk_tier === \"Medium\").length;\nconst lowCount = rows.filter(r => r.risk_tier === \"Low\").length;\n\nconst urgentPatients = rows\n  .filter(r => r.alert_priority === \"URGENT\")\n  .map(r => ({\n    patient_id: r.patient_id,\n    department: r.department,\n    // First sentence of the intervention note, for the \"\u26a0\ufe0f Patient [ID] \u2014 [dept] \u2014 [...]\" line.\n    intervention_note_first_sentence: (r.intervention_note || \"\").split(/(?<=[.!?])\\s/)[0] || \"Follow-up recommended.\",\n  }));\n\nreturn [{\n  json: {\n    status,\n    total_rows: rows.length,\n    null_patient_id_count: nullPatientId,\n    null_readmission_count: nullReadmission,\n    sentinel_bill_count: sentinelBill,\n    high_count: highCount,\n    medium_count: mediumCount,\n    low_count: lowCount,\n    urgent_count: urgentPatients.length,\n    urgent_patients: urgentPatients,\n  },\n}];"
+      },
+      "notes": "Part B's 3 checks (null patient_id / null readmission_30d / -9999 billing sentinel) + a tally of the risk tiers already present on each row. Does NOT run a model. Uses a quote-aware CSV parser since intervention_note contains embedded commas.",
+      "notesInFlow": true
+    },
+    {
+      "id": "data_healthy?",
+      "name": "Data Healthy?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "status-check",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "OK",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "slack_-_daily_digest",
+      "name": "Slack - Daily Digest",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        140
+      ],
+      "parameters": {
+        "channel": "#care-coordination",
+        "text": "=Good morning \ud83c\udf05 HealthTrack readmission risk summary for yesterday's discharges:\n\u2022 High risk: {{ $json.high_count }}\n\u2022 Medium risk: {{ $json.medium_count }}\n\u2022 Low risk: {{ $json.low_count }}\n\u2022 URGENT follow-ups needed: {{ $json.urgent_count }}\nPer-patient URGENT alerts follow below.",
+        "otherOptions": {}
+      }
+    },
+    {
+      "id": "split_out_urgent_patients",
+      "name": "Split Out Urgent Patients",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        320
+      ],
+      "parameters": {
+        "fieldToSplitOut": "urgent_patients",
+        "options": {}
+      },
+      "notes": "Standard n8n node for fanning an array field into individual items -- feeds the Loop Over Items node below.",
+      "notesInFlow": true
+    },
+    {
+      "id": "loop_over_items",
+      "name": "Loop Over Items",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1340,
+        320
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "notes": "Textbook use of Loop Over Items: batching per-item Slack calls (one per URGENT patient) to avoid Slack API rate limits, per n8n's own documented use case for this node. Output 0 = done (unused here), output 1 = loop (-> Slack node).",
+      "notesInFlow": true
+    },
+    {
+      "id": "slack_-_urgent_patient_alert",
+      "name": "Slack - Urgent Patient Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        320
+      ],
+      "parameters": {
+        "channel": "#care-coordination",
+        "text": "=\u26a0\ufe0f Patient {{ $json.patient_id }} \u2014 {{ $json.department }} \u2014 {{ $json.intervention_note_first_sentence }}",
+        "otherOptions": {}
+      }
+    },
+    {
+      "id": "build_claude_request",
+      "name": "Build Claude Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        480
+      ],
+      "parameters": {
+        "jsCode": "// Builds the Anthropic Messages API request body as a plain JS object (rather than a nested\n// n8n expression string), so the HTTP Request node below stays simple and the prompt logic\n// is easy to read, test, and edit in one place.\nconst item = $input.first().json;\n\nconst prompt = `Write exactly 2 sentences, no jargon, for a hospital data-ops Slack channel, ` +\n  `explaining today's discharge feed failed its quality check: ` +\n  `${item.null_patient_id_count} records missing patient ID, ` +\n  `${item.null_readmission_count} records missing readmission outcome, ` +\n  `${item.sentinel_bill_count} records with an invalid billing placeholder. ` +\n  `State the impact in plain language and that the readmission alerts for today are on hold ` +\n  `until the feed is corrected.`;\n\nreturn [{\n  json: {\n    anthropic_request_body: {\n      model: \"claude-sonnet-5\",\n      max_tokens: 200,\n      messages: [{ role: \"user\", content: prompt }],\n    },\n  },\n}];"
+      },
+      "notes": "Builds the Anthropic Messages API body as a plain object so the HTTP Request node's config stays simple and readable.",
+      "notesInFlow": true
+    },
+    {
+      "id": "claude_-_summarize_data_failure",
+      "name": "Claude - Summarize Data Failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        480
+      ],
+      "parameters": {
+        "url": "https://api.anthropic.com/v1/messages",
+        "method": "POST",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.anthropic_request_body) }}"
+      },
+      "notes": "Swap the 'anthropicApi' credential for whichever Claude access channel HealthTrack's IT department provisions (direct Anthropic key, or an internal proxy in front of Bedrock/Vertex) -- no workflow changes needed, n8n credentials are swappable independently of the workflow graph.",
+      "notesInFlow": true
+    },
+    {
+      "id": "slack_-_data_ops_escalation",
+      "name": "Slack - Data Ops Escalation",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        480
+      ],
+      "parameters": {
+        "channel": "#data-ops",
+        "text": "={{ $json.content[0].text }}",
+        "otherOptions": {}
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Discharge Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Discharge Feed": {
+      "main": [
+        [
+          {
+            "node": "Data Quality Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Quality Gate": {
+      "main": [
+        [
+          {
+            "node": "Data Healthy?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Healthy?": {
+      "main": [
+        [
+          {
+            "node": "Slack - Daily Digest",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Out Urgent Patients",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Claude Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out Urgent Patients": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Slack - Urgent Patient Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Urgent Patient Alert": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude Request": {
+      "main": [
+        [
+          {
+            "node": "Claude - Summarize Data Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude - Summarize Data Failure": {
+      "main": [
+        [
+          {
+            "node": "Slack - Data Ops Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "description": "Runs every morning at 07:30. Fetches the already-scored discharge feed (risk_tier / alert_priority / intervention_note produced upstream by healthtrack_model.ipynb or healthtrack_mcp_server.py's get_daily_alerts tool -- this workflow does not re-score patients itself), runs a data-quality gate for the three known EHR issues (missing patient_id, missing readmission_30d, -9999 billing sentinel), and either (a) posts a daily risk digest plus one line per URGENT patient to #care-coordination, or (b) has Claude rewrite the failure counts into a plain-language 2-sentence alert posted to #data-ops."
+  }
+}

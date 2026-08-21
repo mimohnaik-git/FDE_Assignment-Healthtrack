@@ -1,0 +1,71 @@
+{
+  "version": "1.0",
+  "description": "HealthTrack care-coordination playbook. Short, protocol-style snippets used as a retrieval knowledge base so intervention notes are grounded in the hospital's actual follow-up guidance rather than generated from the model's general knowledge alone.",
+  "documents": [
+    {
+      "id": "disp-home",
+      "tags": ["discharge_disposition:Home", "follow-up"],
+      "text": "Patients discharged home without services: schedule a nurse-led phone call within 48 hours to confirm the patient has filled all new prescriptions, understands their medication schedule, and has a follow-up appointment booked with their primary care provider within 7-10 days."
+    },
+    {
+      "id": "disp-home-with-care",
+      "tags": ["discharge_disposition:Home with Care", "follow-up"],
+      "text": "Patients discharged home with care: confirm the home health agency has an active referral and a first visit scheduled within 48 hours. Coordinator should call the agency directly, not just the patient, to close the loop on handoff."
+    },
+    {
+      "id": "disp-skilled-nursing",
+      "tags": ["discharge_disposition:Skilled Nursing", "follow-up"],
+      "text": "Patients discharged to a skilled nursing facility: coordinator should check in with the receiving facility within 72 hours to confirm the medication reconciliation was received and no orders were dropped in transition, since transfer-related medication errors are a leading preventable readmission cause."
+    },
+    {
+      "id": "disp-rehab",
+      "tags": ["discharge_disposition:Rehab Facility", "follow-up"],
+      "text": "Patients discharged to a rehab facility: coordinator confirms the facility has the discharge summary and therapy orders within 72 hours, and flags any gap between hospital discharge diagnosis and the rehab facility's admitting diagnosis for physician review."
+    },
+    {
+      "id": "disp-ama",
+      "tags": ["discharge_disposition:AMA", "follow-up", "urgent"],
+      "text": "Patients who leave against medical advice (AMA): highest-priority outreach. Coordinator should attempt contact within 24 hours, focus the conversation on what changed their mind about staying rather than persuasion, and offer a same-week outpatient appointment as a lower-friction alternative to returning to the ED."
+    },
+    {
+      "id": "high-med-count",
+      "tags": ["risk-factor:polypharmacy"],
+      "text": "Patients discharged on a high number of active medications are at elevated risk of adverse drug events and confusion about dosing schedules. A pharmacist-led medication reconciliation call, separate from the general follow-up call, meaningfully reduces 30-day readmissions in this group."
+    },
+    {
+      "id": "high-prior-admissions",
+      "tags": ["risk-factor:prior_admissions"],
+      "text": "Patients with two or more admissions in the past 12 months should be treated as chronic high-utilizers and considered for enrollment in the hospital's care-management program, which provides a single named coordinator as point of contact rather than a one-off follow-up call."
+    },
+    {
+      "id": "long-stay",
+      "tags": ["risk-factor:length_of_stay"],
+      "text": "An unusually long length of stay often signals a more complex or unstable clinical course. These patients benefit from an earlier follow-up window (within 48 hours rather than the standard 7 days) and a lower threshold for referring to home health even when not the default disposition."
+    },
+    {
+      "id": "cardiology",
+      "tags": ["department:Cardiology"],
+      "text": "Cardiology discharges: weight-monitoring and fluid-restriction adherence are the most common drivers of early readmission. The follow-up call should explicitly ask about daily weight checks and any swelling or shortness of breath since discharge."
+    },
+    {
+      "id": "oncology",
+      "tags": ["department:Oncology"],
+      "text": "Oncology discharges: fever, uncontrolled pain, and inability to tolerate oral intake are the most common reasons for early return. The follow-up call should ask specifically about temperature checks and whether prescribed anti-nausea or pain medication is being tolerated."
+    },
+    {
+      "id": "orthopedics",
+      "tags": ["department:Orthopedics"],
+      "text": "Orthopedics discharges: fall risk and surgical site infection are the leading concerns. The follow-up call should confirm mobility aids are in use as instructed and ask the patient to describe the incision site for any signs of redness, drainage, or increasing pain."
+    },
+    {
+      "id": "neurology",
+      "tags": ["department:Neurology"],
+      "text": "Neurology discharges: new or worsening neurological symptoms (weakness, confusion, speech changes) are the key red flag. The follow-up call should include a brief, plain-language symptom check rather than relying on the patient to self-report changes unprompted."
+    },
+    {
+      "id": "general-medicine",
+      "tags": ["department:General Medicine"],
+      "text": "General Medicine discharges cover a broad range of conditions; the most reliable predictor of early return is whether the patient can clearly restate their own discharge instructions. The follow-up call should ask the patient to describe their plan in their own words (teach-back method) rather than simply asking if they have questions."
+    }
+  ]
+}

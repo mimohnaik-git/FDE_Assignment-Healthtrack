@@ -1,0 +1,35 @@
+# HealthTrack Assignment — core dependencies (required deliverable)
+# Tested with Python 3.12.
+
+# Part A — profiling
+ydata-profiling>=4.18,<5
+
+# Part B — data quality
+great-expectations>=1.20,<2
+
+# Part C — modeling
+scikit-learn>=1.8,<2
+pandas>=2.3,<3
+numpy>=2.0,<3
+
+# Part D — Claude API, via any of three enterprise access channels (see README.md)
+langchain>=1.3,<2
+langchain-anthropic>=1.5,<2        # direct Anthropic API
+langchain-aws>=1.7,<2              # Claude via AWS Bedrock
+langchain-google-vertexai>=3.2,<4  # Claude via Google Vertex AI
+
+# Notebook execution (only needed if you run the .ipynb files from the CLI)
+jupyter>=1.0
+nbconvert>=7.0
+nbclient>=0.10
+nbformat>=5.9
+
+# ---------------------------------------------------------------------------
+# Bonus / optional (not required for the graded deliverable) — see
+# bonus_extensions/README_BONUS.md. Install separately if you want to run
+# healthtrack_model_rag_bonus.ipynb or healthtrack_mcp_server.py:
+#
+#   mcp>=2.0
+#     Uses the current mcp SDK's mcp.server.mcpserver.MCPServer API (the
+#     successor to the older mcp.server.fastmcp.FastMCP, renamed in mcp 2.0).
+# ---------------------------------------------------------------------------
